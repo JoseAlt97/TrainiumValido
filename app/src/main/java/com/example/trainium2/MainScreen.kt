@@ -58,7 +58,7 @@ fun MainScreen(
     val bg = if (isDarkTheme)
         Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep))
     else
-        Brush.verticalGradient(listOf(WhiteSoft, BlueLight.copy(alpha = 0.3f)))
+        Brush.verticalGradient(listOf(Color(0xFFF0F4FF), Color(0xFFE3ECFF), Color(0xFFD6E4FF)))
 
     Box(modifier = Modifier.fillMaxSize().background(bg)) {
         // Decorative glow circles
@@ -110,21 +110,6 @@ fun MainScreen(
                     Text("🚀 COMENZAR AHORA", fontSize = 15.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, color = Color.White)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FeaturePill(emoji: String, text: String, isDark: Boolean) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF162347) else Color.White.copy(0.8f)),
-        modifier = Modifier.shadow(if (isDark) 4.dp else 2.dp, RoundedCornerShape(14.dp), ambientColor = BlueAccent.copy(0.06f), spotColor = BlueAccent.copy(0.06f))
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(emoji, fontSize = 22.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (isDark) Color.White.copy(0.5f) else BlueDark.copy(0.6f), letterSpacing = 1.sp)
         }
     }
 }

@@ -30,7 +30,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.trainium2.models.Maquina
+import com.example.trainium2.models.Reserva
 import com.example.trainium2.ui.theme.*
+import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,11 +41,8 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
-// Modelo de datos compatible con tu base de datos (id, nombre, tipo, estado, descripcion, operativa)
-data class Maquina(val id: Int, val nombre: String, val tipo: String, val estado: Int, val descripcion: String, val operativa: Int)
-
 @Composable
-fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
+fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack: () -> Unit) {
     var listaMaquinas by remember { mutableStateOf(listOf<Maquina>()) }
     var cargando by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
@@ -54,104 +54,118 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
     var maquinaParaReservar by remember { mutableStateOf<Maquina?>(null) }
     val calendar = Calendar.getInstance()
 
-    // Carga de datos desde la base de datos
+    val textColor = if (isDarkTheme) Color.White else BlueDark
+    val subtitleColor = if (isDarkTheme) Color.White.copy(0.35f) else BlueDark.copy(0.4f)
+    val cardBg = if (isDarkTheme) Color(0xFF162347).copy(0.9f) else Color.White
+    
+    val bgBrush = if (isDarkTheme) {
+        Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFF0F4FF), Color(0xFFE3ECFF), Color(0xFFD6E4FF)))
+    }
+
     fun cargarDatos() {
         cargando = true
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             try {
-                val conn = DatabaseAdmin.connection()
-                val temporalList = mutableListOf<Maquina>()
-                if (conn != null) {
-                    val rs = conn.prepareStatement("SELECT ID, NOMBRE, TIPO, ESTADO, DESCRIPCION, operativa FROM maquinas").executeQuery()
-                    while (rs.next()) {
-                        temporalList.add(Maquina(
-                            rs.getInt("ID"),
-                            rs.getString("NOMBRE") ?: "",
-                            rs.getString("TIPO") ?: "",
-                            rs.getInt("ESTADO"),
-                            rs.getString("DESCRIPCION") ?: "",
-                            rs.getInt("operativa")
-                        ))
-                    }
-                    conn.close()
+                val maquinas = withContext(Dispatchers.IO) {
+                    SupabaseClient.client.from("maquinas")
+                        .select()
+                        .decodeList<Maquina>()
                 }
                 withContext(Dispatchers.Main) {
-                    listaMaquinas = temporalList
+                    listaMaquinas = maquinas
                     cargando = false
                 }
             } catch (e: Exception) {
-                e.printStackTrace()
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Error al cargar máquinas: ${e.message}", Toast.LENGTH_SHORT).show()
+                    cargando = false
+                }
             }
         }
     }
 
     fun alternarEstadoOperativo(maquina: Maquina) {
-        scope.launch(Dispatchers.IO) {
-            val nuevoEstado = if (maquina.operativa == 1) 0 else 1
-            val conn = DatabaseAdmin.connection()
-            if (conn != null) {
-                try {
-                    val pstmt = conn.prepareStatement("UPDATE maquinas SET operativa = ? WHERE ID = ?")
-                    pstmt.setInt(1, nuevoEstado)
-                    pstmt.setInt(2, maquina.id)
-                    pstmt.executeUpdate()
-                    conn.close()
-                    withContext(Dispatchers.Main) {
-                        cargarDatos()
-                        Toast.makeText(context, "Estado actualizado", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) { e.printStackTrace() }
+        scope.launch {
+            try {
+                val nuevaOp = !maquina.operativa
+                withContext(Dispatchers.IO) {
+                    SupabaseClient.client.from("maquinas")
+                        .update({
+                            set("operativa", nuevaOp)
+                        }) {
+                            filter {
+                                eq("id", maquina.id)
+                            }
+                        }
+                }
+                withContext(Dispatchers.Main) {
+                    cargarDatos()
+                    Toast.makeText(context, "Estado actualizado", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     fun eliminarMaquina(id: Int) {
-        scope.launch(Dispatchers.IO) {
-            val conn = DatabaseAdmin.connection()
-            if (conn != null) {
-                try {
-                    val pstmt = conn.prepareStatement("DELETE FROM maquinas WHERE ID = ?")
-                    pstmt.setInt(1, id)
-                    pstmt.executeUpdate()
-                    conn.close()
-                    withContext(Dispatchers.Main) {
-                        cargarDatos()
-                        Toast.makeText(context, "Máquina eliminada", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) { e.printStackTrace() }
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    SupabaseClient.client.from("maquinas")
+                        .delete {
+                            filter {
+                                eq("id", id)
+                            }
+                        }
+                }
+                withContext(Dispatchers.Main) {
+                    cargarDatos()
+                    Toast.makeText(context, "Máquina eliminada", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Error al eliminar: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     LaunchedEffect(Unit) { cargarDatos() }
 
-    // Lógica para insertar la reserva en la tabla reservas
     fun ejecutarReserva(maquina: Maquina, fecha: String, horaInicio: String) {
-        scope.launch(Dispatchers.IO) {
-            val conn = DatabaseAdmin.connection()
-            if (conn != null) {
-                try {
-                    val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-                    val calFin = Calendar.getInstance().apply {
-                        time = sdf.parse(horaInicio)!!
-                        add(Calendar.HOUR, 1)
-                    }
-                    val horaFin = sdf.format(calFin.time)
-                    val pstmt = conn.prepareStatement("INSERT INTO reservas (ID_USUARIO, ID_MAQUINA, FECHA, HORA_INICIO, HORA_FIN, ESTADO) VALUES (?, ?, ?, ?, ?, 1)")
-                    pstmt.setInt(1, idUsuario)
-                    pstmt.setInt(2, maquina.id)
-                    pstmt.setString(3, fecha)
-                    pstmt.setString(4, "$horaInicio:00")
-                    pstmt.setString(5, "$horaFin:00")
-                    pstmt.executeUpdate()
-                    conn.close()
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Reserva confirmada: $horaInicio a $horaFin", Toast.LENGTH_LONG).show()
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Error al reservar", Toast.LENGTH_SHORT).show()
-                    }
+        scope.launch {
+            try {
+                val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
+                val calFin = Calendar.getInstance().apply { 
+                    time = sdf.parse(horaInicio)!!
+                    add(Calendar.HOUR, 1) 
+                }
+                val horaFin = sdf.format(calFin.time)
+                
+                val nuevaReserva = Reserva(
+                    idUsuario = idUsuario,
+                    idMaquina = maquina.id,
+                    fecha = fecha,
+                    horaInicio = horaInicio,
+                    horaFin = horaFin,
+                    estado = true
+                )
+
+                withContext(Dispatchers.IO) {
+                    SupabaseClient.client.from("reservas").insert(nuevaReserva)
+                }
+                
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Reserva confirmada", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "Error al reservar: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -160,15 +174,11 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
     val datePickerDialog = DatePickerDialog(context, { _, y, m, d ->
         val fechaSel = String.format("%d-%02d-%02d", y, m + 1, d)
         TimePickerDialog(context, { _, h, min ->
-            if (h in 7..20) {
-                maquinaParaReservar?.let { ejecutarReserva(it, fechaSel, String.format("%02d:%02d", h, min)) }
-            } else {
-                Toast.makeText(context, "Horario permitido: 07:00 a 21:00", Toast.LENGTH_LONG).show()
-            }
+            if (h in 7..20) maquinaParaReservar?.let { ejecutarReserva(it, fechaSel, String.format("%02d:%02d", h, min)) }
+            else Toast.makeText(context, "Horario permitido: 07:00 a 21:00", Toast.LENGTH_LONG).show()
         }, 12, 0, true).show()
     }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).apply {
         datePicker.minDate = System.currentTimeMillis()
-        datePicker.maxDate = System.currentTimeMillis() + (21L * 24 * 60 * 60 * 1000)
     }
 
     Scaffold(
@@ -181,13 +191,13 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep)))) {
+        Box(Modifier.fillMaxSize().background(bgBrush)) {
             Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBack) { Text("← Volver", color = BlueAccent, fontWeight = FontWeight.Bold) }
                     Column(Modifier.weight(1f)) {
-                        Text("Equipamiento", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("Gestiona tus entrenamientos", fontSize = 12.sp, color = Color.White.copy(0.35f))
+                        Text("Equipamiento", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = textColor)
+                        Text("Gestiona tus entrenamientos", fontSize = 12.sp, color = subtitleColor)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -198,45 +208,30 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         itemsIndexed(listaMaquinas) { index, maquina ->
                             var itemVisible by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) { delay(index * 70L); itemVisible = true }
+                            LaunchedEffect(Unit) { delay(index * 50L); itemVisible = true }
                             val itemAlpha by animateFloatAsState(if (itemVisible) 1f else 0f, tween(400))
 
                             Card(
-                                Modifier.fillMaxWidth().alpha(itemAlpha)
-                                    .shadow(6.dp, RoundedCornerShape(16.dp), ambientColor = BlueAccent.copy(0.08f)),
+                                Modifier.fillMaxWidth().alpha(itemAlpha).shadow(6.dp, RoundedCornerShape(16.dp)),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF162347).copy(0.9f))
+                                colors = CardDefaults.cardColors(containerColor = cardBg)
                             ) {
                                 Column(Modifier.padding(14.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        // LOGICA DE IMAGEN: Si no existe maquinaID, pone blanco.png
                                         var resId = context.resources.getIdentifier("maquina${maquina.id}", "drawable", context.packageName)
-                                        if (resId == 0) {
-                                            resId = context.resources.getIdentifier("blanco", "drawable", context.packageName)
-                                        }
+                                        if (resId == 0) resId = context.resources.getIdentifier("blanco", "drawable", context.packageName)
 
-                                        if (resId != 0) {
-                                            Image(
-                                                painterResource(resId),
-                                                null,
-                                                Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        }
-
+                                        Image(painterResource(resId), null, Modifier.size(80.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(maquina.nombre, fontWeight = FontWeight.Bold, color = Color.White)
-                                            if (maquina.operativa == 0) {
-                                                Text("FUERA DE SERVICIO", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                            } else {
-                                                Text(maquina.tipo, fontSize = 12.sp, color = BlueSoft.copy(0.6f))
-                                            }
+                                            Text(maquina.nombre, fontWeight = FontWeight.Bold, color = textColor)
+                                            if (!maquina.operativa) Text("FUERA DE SERVICIO", color = Color(0xFFFF6B6B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            else maquina.tipo?.let { Text(it, fontSize = 12.sp, color = subtitleColor) }
                                         }
 
                                         if (isAdmin) {
                                             IconButton(onClick = { alternarEstadoOperativo(maquina) }) {
-                                                Icon(if (maquina.operativa == 1) Icons.Default.Build else Icons.Default.CheckCircle, null, tint = if (maquina.operativa == 1) Color.White.copy(0.4f) else BlueAccent)
+                                                Icon(if (maquina.operativa) Icons.Default.Build else Icons.Default.CheckCircle, null, tint = if (maquina.operativa) subtitleColor else BlueAccent)
                                             }
                                             IconButton(onClick = { eliminarMaquina(maquina.id) }) {
                                                 Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B))
@@ -244,21 +239,21 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
-                                    Text(maquina.descripcion, fontSize = 13.sp, color = Color.White.copy(0.45f))
+                                    maquina.descripcion?.let { Text(it, fontSize = 13.sp, color = textColor.copy(0.6f)) }
                                     Spacer(Modifier.height(10.dp))
 
                                     Button(
                                         onClick = { maquinaParaReservar = maquina; datePickerDialog.show() },
-                                        enabled = maquina.operativa == 1,
+                                        enabled = maquina.operativa,
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, disabledContainerColor = Color.White.copy(0.05f)),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, disabledContainerColor = textColor.copy(0.05f)),
                                         contentPadding = PaddingValues()
                                     ) {
                                         Box(Modifier.fillMaxWidth().height(42.dp).background(
-                                            if (maquina.operativa == 1) Brush.horizontalGradient(listOf(BlueAccent, BlueElectric)) else Brush.horizontalGradient(listOf(Color.White.copy(0.05f), Color.White.copy(0.05f))),
+                                            if (maquina.operativa) Brush.horizontalGradient(listOf(BlueAccent, BlueElectric)) else Brush.horizontalGradient(listOf(textColor.copy(0.1f), textColor.copy(0.1f))),
                                             RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                            Text(if (maquina.operativa == 1) "Reservar" else "Mantenimiento", fontWeight = FontWeight.SemiBold, color = Color.White)
+                                            Text(if (maquina.operativa) "Reservar" else "Mantenimiento", fontWeight = FontWeight.SemiBold, color = Color.White)
                                         }
                                     }
                                 }
@@ -270,13 +265,12 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
         }
     }
 
-    // Diálogo para añadir máquina (Solo Admin)
     if (mostrarDialogoAdd) {
-        val dColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = BlueAccent, unfocusedBorderColor = Color.White.copy(0.2f), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
+        val dColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = BlueAccent, unfocusedBorderColor = textColor.copy(0.2f), focusedTextColor = textColor, unfocusedTextColor = textColor, focusedLabelColor = BlueAccent)
         AlertDialog(
             onDismissRequest = { mostrarDialogoAdd = false },
-            containerColor = Color(0xFF162347),
-            title = { Text("Nueva Máquina", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = cardBg,
+            title = { Text("Nueva Máquina", color = textColor, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     OutlinedTextField(value = nuevoNombre, onValueChange = { nuevoNombre = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre") }, colors = dColors)
@@ -288,20 +282,22 @@ fun MaquinasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
-                    scope.launch(Dispatchers.IO) {
-                        val conn = DatabaseAdmin.connection()
-                        if (conn != null) {
-                            try {
-                                val pstmt = conn.prepareStatement("INSERT INTO maquinas (NOMBRE, TIPO, ESTADO, DESCRIPCION, operativa) VALUES (?, ?, 1, ?, 1)")
-                                pstmt.setString(1, nuevoNombre); pstmt.setString(2, nuevoTipo); pstmt.setString(3, nuevaDesc)
-                                pstmt.executeUpdate(); conn.close()
-                                withContext(Dispatchers.Main) {
-                                    mostrarDialogoAdd = false; nuevoNombre = ""; nuevoTipo = ""; nuevaDesc = ""; cargarDatos()
-                                }
-                            } catch (e: Exception) { e.printStackTrace() }
+                    scope.launch {
+                        try {
+                            val nuevaM = Maquina(id = 0, nombre = nuevoNombre, tipo = nuevoTipo, descripcion = nuevaDesc, operativa = true, estado = 1)
+                            withContext(Dispatchers.IO) {
+                                SupabaseClient.client.from("maquinas").insert(nuevaM)
+                            }
+                            withContext(Dispatchers.Main) { 
+                                mostrarDialogoAdd = false; nuevoNombre = ""; nuevoTipo = ""; nuevaDesc = ""; cargarDatos() 
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, "Error al añadir: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = BlueAccent)) { Text("Añadir") }
+                }, colors = ButtonDefaults.buttonColors(containerColor = BlueAccent)) { Text("Añadir", color = Color.White) }
             }
         )
     }

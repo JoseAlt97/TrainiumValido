@@ -21,10 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.trainium2.models.Usuario
 import com.example.trainium2.ui.theme.*
+import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun LoginScreen(
+    isDarkTheme: Boolean,
     onBack: () -> Unit,
     onNavigateToRegister: () -> Unit,
     onNavigateToForgot: () -> Unit,
@@ -68,27 +70,38 @@ fun LoginScreen(
     val infiniteTransition = rememberInfiniteTransition(label = "glow")
     val glowAlpha by infiniteTransition.animateFloat(0.15f, 0.4f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "g")
 
+    val textColor = if (isDarkTheme) Color.White else BlueDark
+    val subtitleColor = if (isDarkTheme) BlueSoft.copy(0.5f) else BlueAccent.copy(0.7f)
+    val cardBg = if (isDarkTheme) Color(0xFF162347).copy(0.85f) else Color.White.copy(0.9f)
+    
     val inputColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = BlueAccent, unfocusedBorderColor = Color.White.copy(0.15f),
-        focusedLabelColor = BlueAccent, unfocusedLabelColor = Color.White.copy(0.4f),
-        cursorColor = BlueAccent, focusedTextColor = Color.White, unfocusedTextColor = Color.White.copy(0.9f)
+        focusedBorderColor = BlueAccent, 
+        unfocusedBorderColor = if (isDarkTheme) Color.White.copy(0.15f) else BlueDark.copy(0.15f),
+        focusedLabelColor = BlueAccent, 
+        unfocusedLabelColor = if (isDarkTheme) Color.White.copy(0.4f) else BlueDark.copy(0.4f),
+        cursorColor = BlueAccent, 
+        focusedTextColor = textColor, 
+        unfocusedTextColor = textColor.copy(0.9f)
     )
 
+    val bgOverlay = if (isDarkTheme)
+        Brush.verticalGradient(listOf(BlueDark.copy(0.95f), BlueMid.copy(0.92f), BlueDeep.copy(0.95f)))
+    else
+        Brush.verticalGradient(listOf(WhiteSoft.copy(0.95f), BlueLight.copy(0.92f), WhiteSoft.copy(0.95f)))
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Background image + overlay
         Image(painterResource(R.drawable.fondopantalla), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BlueDark.copy(0.95f), BlueMid.copy(0.92f), BlueDeep.copy(0.95f)))))
+        Box(Modifier.fillMaxSize().background(bgOverlay))
 
         Column(
             modifier = Modifier.fillMaxSize().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // ── Logo with glow ──
             Box(contentAlignment = Alignment.Center, modifier = Modifier.alpha(logoAlpha).scale(logoScale)) {
                 Box(Modifier.size(140.dp).shadow(30.dp, CircleShape, ambientColor = BlueAccent.copy(glowAlpha), spotColor = BlueAccent.copy(glowAlpha)).background(Brush.radialGradient(listOf(BlueAccent.copy(glowAlpha * 0.5f), Color.Transparent)), CircleShape))
                 Image(
-                    painter = painterResource(R.drawable.blanco),
+                    painter = painterResource(if (isDarkTheme) R.drawable.blanco else R.drawable.negro),
                     contentDescription = "Logo Trainium",
                     modifier = Modifier.size(100.dp)
                 )
@@ -96,21 +109,19 @@ fun LoginScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // ── Title ──
-            Text("INICIAR SESIÓN", fontSize = 26.sp, fontWeight = FontWeight.Black, color = Color.White, letterSpacing = 4.sp, modifier = Modifier.alpha(titleAlpha))
-            Text("Bienvenido de vuelta a Trainium", fontSize = 13.sp, color = BlueSoft.copy(0.5f), modifier = Modifier.alpha(titleAlpha))
+            Text("INICIAR SESIÓN", fontSize = 26.sp, fontWeight = FontWeight.Black, color = textColor, letterSpacing = 4.sp, modifier = Modifier.alpha(titleAlpha))
+            Text("Bienvenido de vuelta a Trainium", fontSize = 13.sp, color = subtitleColor, modifier = Modifier.alpha(titleAlpha))
 
             Spacer(Modifier.height(28.dp))
 
-            // ── Form Card ──
             Card(
                 modifier = Modifier.fillMaxWidth().alpha(formAlpha).scale(formScale)
                     .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = BlueAccent.copy(0.08f), spotColor = BlueAccent.copy(0.08f)),
                 shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF162347).copy(0.85f))
+                colors = CardDefaults.cardColors(containerColor = cardBg)
             ) {
                 Column(Modifier.padding(20.dp)) {
-                    Text("CREDENCIALES", fontSize = 11.sp, color = Color.White.copy(0.3f), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("CREDENCIALES", fontSize = 11.sp, color = textColor.copy(0.3f), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
                         value = dni, onValueChange = { dni = it.uppercase() },
@@ -131,24 +142,39 @@ fun LoginScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            // ── Login Button ──
             Button(
                 onClick = {
-                    scope.launch(Dispatchers.IO) {
-                        val conn = DatabaseAdmin.connection()
-                        var nombre: String? = null; var isAdmin = 0; var idUsuario = 0; var isPremium = 0
-                        if (conn != null) {
-                            try {
-                                val stmt = conn.prepareStatement("SELECT ID, NOMBRE, ADMIN, PREMIUM FROM usuario WHERE DNI = ? AND contraseña_hash = ?")
-                                stmt.setString(1, dni); stmt.setString(2, pass)
-                                val rs = stmt.executeQuery()
-                                if (rs.next()) { idUsuario = rs.getInt("ID"); nombre = rs.getString("NOMBRE"); isAdmin = rs.getInt("ADMIN"); isPremium = rs.getInt("PREMIUM") }
-                                conn.close()
-                            } catch (e: Exception) { e.printStackTrace() }
-                        }
-                        withContext(Dispatchers.Main) {
-                            if (nombre != null) onLoginSuccess(nombre!!, isAdmin, idUsuario, isPremium)
-                            else Toast.makeText(context, "Datos incorrectos", Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        try {
+                            val user = withContext(Dispatchers.IO) {
+                                SupabaseClient.client.from("usuarios")
+                                    .select {
+                                        filter {
+                                            eq("dni", dni)
+                                        }
+                                    }.decodeSingleOrNull<Usuario>()
+                            }
+                            
+                            withContext(Dispatchers.Main) {
+                                if (user != null) {
+                                    if (user.contraseniaHash == pass) {
+                                        onLoginSuccess(
+                                            user.nombre,
+                                            user.admin,
+                                            user.id,
+                                            if (user.premium) 1 else 0
+                                        )
+                                    } else {
+                                        Toast.makeText(context, "Contraseña incorrecta", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Usuario no encontrado", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                            }
                         }
                     }
                 },
@@ -165,10 +191,9 @@ fun LoginScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // ── Links ──
             Column(Modifier.alpha(linksAlpha), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = onNavigateToForgot) {
-                    Text("🔑 ¿Olvidaste tu contraseña?", color = Color.White.copy(0.5f), fontSize = 13.sp)
+                    Text("🔑 ¿Olvidaste tu contraseña?", color = textColor.copy(0.5f), fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 OutlinedButton(
@@ -179,7 +204,7 @@ fun LoginScreen(
                     Text("✨ CREAR CUENTA NUEVA", color = BlueAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                TextButton(onClick = onBack) { Text("← INICIO", fontWeight = FontWeight.Bold, color = Color.White.copy(0.3f)) }
+                TextButton(onClick = onBack) { Text("← INICIO", fontWeight = FontWeight.Bold, color = textColor.copy(0.3f)) }
             }
         }
     }

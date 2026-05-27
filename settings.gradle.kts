@@ -1,14 +1,10 @@
 pluginManagement {
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
-            }
-        }
+        google()
         mavenCentral()
         gradlePluginPortal()
+        // Repositorio de respaldo para asegurar la descarga de plugins de Firebase en Preview
+        maven { url = uri("https://dl.google.com/dl/android/maven2/") }
     }
 }
 dependencyResolutionManagement {
@@ -21,4 +17,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "Trainium2"
 include(":app")
- 

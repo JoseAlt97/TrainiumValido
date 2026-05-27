@@ -24,17 +24,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.trainium2.models.ReservaConDetalles
 import com.example.trainium2.ui.theme.*
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class Reserva(val id: Int, val maquina: String, val fecha: String, val horaInicio: String, val horaFin: String, val usuario: String)
-
 @Composable
-fun ReservasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
-    var reservas by remember { mutableStateOf(listOf<Reserva>()) }
+fun ReservasScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack: () -> Unit) {
+    var reservas by remember { mutableStateOf(listOf<ReservaConDetalles>()) }
     var cargando by remember { mutableStateOf(true) }
     var errorConexion by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -49,59 +50,74 @@ fun ReservasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
     val infiniteTransition = rememberInfiniteTransition(label = "glow")
     val glowAlpha by infiniteTransition.animateFloat(0.1f, 0.25f, infiniteRepeatable(tween(2500), RepeatMode.Reverse), label = "g")
 
+    val textColor = if (isDarkTheme) Color.White else BlueDark
+    val subtitleColor = if (isDarkTheme) Color.White.copy(0.35f) else BlueDark.copy(0.4f)
+    val cardBg = if (isDarkTheme) Color(0xFF162347) else Color.White
+    
+    val bgBrush = if (isDarkTheme) {
+        Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFF0F4FF), Color(0xFFE3ECFF), Color(0xFFD6E4FF)))
+    }
+
     fun cargarDatos() {
         cargando = true; errorConexion = false; headerVisible = false; countVisible = false
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             try {
-                val conn = DatabaseAdmin.connection(); val tmp = mutableListOf<Reserva>()
-                if (conn != null) {
-                    val sql = if (isAdmin) "SELECT r.ID, m.NOMBRE as MAQUINA, r.FECHA, r.HORA_INICIO, r.HORA_FIN, u.NOMBRE as USUARIO FROM reservas r INNER JOIN maquinas m ON r.ID_MAQUINA = m.ID INNER JOIN usuario u ON r.ID_USUARIO = u.ID ORDER BY r.FECHA DESC"
-                    else "SELECT r.ID, m.NOMBRE as MAQUINA, r.FECHA, r.HORA_INICIO, r.HORA_FIN, '' as USUARIO FROM reservas r INNER JOIN maquinas m ON r.ID_MAQUINA = m.ID WHERE r.ID_USUARIO = ? ORDER BY r.FECHA DESC"
-                    val pstmt = conn.prepareStatement(sql); if (!isAdmin) pstmt.setInt(1, idUsuario)
-                    val rs = pstmt.executeQuery()
-                    while (rs.next()) tmp.add(Reserva(rs.getInt("ID"), rs.getString("MAQUINA") ?: "", rs.getString("FECHA") ?: "", rs.getString("HORA_INICIO") ?: "", rs.getString("HORA_FIN") ?: "", rs.getString("USUARIO") ?: ""))
-                    conn.close()
-                } else { withContext(Dispatchers.Main) { errorConexion = true } }
-                withContext(Dispatchers.Main) { reservas = tmp; cargando = false; delay(80); headerVisible = true; delay(150); countVisible = true }
-            } catch (e: Exception) { e.printStackTrace(); withContext(Dispatchers.Main) { errorConexion = true; cargando = false; headerVisible = true } }
+                val data = withContext(Dispatchers.IO) {
+                    val columns = Columns.raw("*, usuarios(*), maquinas(*)")
+                    if (isAdmin) {
+                        SupabaseClient.client.from("reservas")
+                            .select(columns)
+                            .decodeList<ReservaConDetalles>()
+                    } else {
+                        SupabaseClient.client.from("reservas")
+                            .select(columns) {
+                                filter {
+                                    eq("id_usuario", idUsuario)
+                                }
+                            }
+                            .decodeList<ReservaConDetalles>()
+                    }
+                }
+                
+                withContext(Dispatchers.Main) {
+                    reservas = data
+                    cargando = false; delay(80); headerVisible = true; delay(150); countVisible = true
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    errorConexion = true; cargando = false; headerVisible = true
+                }
+            }
         }
     }
+    
     LaunchedEffect(Unit) { cargarDatos() }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep)))) {
+    Box(Modifier.fillMaxSize().background(bgBrush)) {
         Column(Modifier.fillMaxSize().padding(20.dp)) {
-            // ── Header ──
             Row(Modifier.fillMaxWidth().alpha(headerAlpha), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("← Volver", color = BlueAccent, fontWeight = FontWeight.Bold) }
                 Column(Modifier.weight(1f)) {
-                    Text("Mis Reservas", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text(if (isAdmin) "Gestión de reservas" else "Tus reservas activas", fontSize = 12.sp, color = Color.White.copy(0.35f))
+                    Text("Mis Reservas", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = textColor)
+                    Text(if (isAdmin) "Gestión de reservas" else "Tus reservas activas", fontSize = 12.sp, color = subtitleColor)
                 }
                 IconButton(onClick = { cargarDatos() }) { Icon(Icons.Default.Refresh, null, tint = BlueAccent) }
             }
             Spacer(Modifier.height(16.dp))
 
             if (cargando) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = BlueAccent, strokeWidth = 3.dp) }
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = BlueAccent) }
             } else if (errorConexion) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("⚠️", fontSize = 48.sp); Spacer(Modifier.height(12.dp))
-                        Text("Error de conexión", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Spacer(Modifier.height(16.dp))
-                        Button(onClick = { cargarDatos() }, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = BlueAccent)) { Text("Reintentar", fontWeight = FontWeight.Bold) }
-                    }
-                }
-            } else if (reservas.isEmpty()) {
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("📅", fontSize = 48.sp); Spacer(Modifier.height(12.dp))
-                        Text("Sin reservas", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text("Reserva una máquina para empezar", fontSize = 13.sp, color = Color.White.copy(0.4f))
+                        Text("Error de conexión", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = textColor)
+                        Button(onClick = { cargarDatos() }, colors = ButtonDefaults.buttonColors(containerColor = BlueAccent)) { Text("Reintentar", color = Color.White) }
                     }
                 }
             } else {
-                // ── Count Badge ──
                 Card(
                     modifier = Modifier.fillMaxWidth().alpha(countAlpha).scale(countScale)
                         .shadow(12.dp, RoundedCornerShape(18.dp), ambientColor = BlueAccent.copy(glowAlpha), spotColor = BlueAccent.copy(glowAlpha)),
@@ -110,12 +126,10 @@ fun ReservasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
                 ) {
                     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(BlueAccent.copy(0.12f), BlueElectric.copy(0.06f)))).padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(44.dp).background(BlueAccent.copy(0.15f), CircleShape), contentAlignment = Alignment.Center) {
-                                Text("📅", fontSize = 22.sp)
-                            }
+                            Box(Modifier.size(44.dp).background(BlueAccent.copy(0.15f), CircleShape), contentAlignment = Alignment.Center) { Text("📅", fontSize = 22.sp) }
                             Spacer(Modifier.width(14.dp))
                             Column {
-                                Text("RESERVAS ACTIVAS", fontSize = 11.sp, color = Color.White.copy(0.4f), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                                Text("RESERVAS ACTIVAS", fontSize = 11.sp, color = textColor.copy(0.4f), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                                 Text("${reservas.size}", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = BlueAccent)
                             }
                         }
@@ -126,41 +140,43 @@ fun ReservasScreen(isAdmin: Boolean, idUsuario: Int, onBack: () -> Unit) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                     itemsIndexed(reservas) { index, r ->
                         var itemVisible by remember { mutableStateOf(false) }
-                        LaunchedEffect(Unit) { delay(index * 60L); itemVisible = true }
-                        val itemAlpha by animateFloatAsState(if (itemVisible) 1f else 0f, tween(400), label = "rv$index")
+                        LaunchedEffect(Unit) { delay(index * 40L); itemVisible = true }
+                        val itemAlpha by animateFloatAsState(if (itemVisible) 1f else 0f, tween(400))
 
                         Card(
-                            modifier = Modifier.fillMaxWidth().alpha(itemAlpha)
-                                .shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = BlueAccent.copy(0.05f), spotColor = BlueAccent.copy(0.05f)),
+                            modifier = Modifier.fillMaxWidth().alpha(itemAlpha).shadow(4.dp, RoundedCornerShape(16.dp)),
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF162347))
+                            colors = CardDefaults.cardColors(containerColor = cardBg)
                         ) {
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(40.dp).background(BlueAccent.copy(0.1f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                    Text("🏋️", fontSize = 18.sp)
-                                }
+                                Box(Modifier.size(40.dp).background(BlueAccent.copy(0.1f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Text("🏋️", fontSize = 18.sp) }
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(r.maquina, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 15.sp)
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("📆", fontSize = 11.sp)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(r.fecha, fontSize = 12.sp, color = BlueSoft.copy(0.5f))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("⏰", fontSize = 11.sp)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("${r.horaInicio}-${r.horaFin}", fontSize = 12.sp, color = BlueSoft.copy(0.5f))
-                                    }
-                                    if (isAdmin && r.usuario.isNotEmpty()) {
-                                        Spacer(Modifier.height(4.dp))
-                                        Text("👤 ${r.usuario}", fontSize = 12.sp, color = Color.White.copy(0.3f))
-                                    }
+                                    Text(r.maquina?.nombre ?: "Máquina Desconocida", fontWeight = FontWeight.SemiBold, color = textColor, fontSize = 15.sp)
+                                    Text("${r.fecha}  |  ${r.horaInicio}-${r.horaFin}", fontSize = 12.sp, color = subtitleColor)
+                                    if (isAdmin) Text("👤 ${r.usuario?.nombre ?: "Usuario"}", fontSize = 12.sp, color = textColor.copy(0.5f))
                                 }
                                 IconButton(onClick = {
-                                    scope.launch(Dispatchers.IO) { val conn = DatabaseAdmin.connection(); if (conn != null) { try { conn.prepareStatement("DELETE FROM reservas WHERE ID = ?").apply { setInt(1, r.id); executeUpdate() }; conn.close(); withContext(Dispatchers.Main) { cargarDatos(); Toast.makeText(context, "Reserva eliminada", Toast.LENGTH_SHORT).show() } } catch (e: Exception) { e.printStackTrace() } } }
-                                }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B).copy(0.6f), modifier = Modifier.size(18.dp))
-                                }
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                SupabaseClient.client.from("reservas").delete {
+                                                    filter {
+                                                        eq("id", r.id)
+                                                    }
+                                                }
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                cargarDatos()
+                                                Toast.makeText(context, "Reserva eliminada", Toast.LENGTH_SHORT).show()
+                                            }
+                                        } catch (e: Exception) {
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                }) { Icon(Icons.Default.Delete, null, tint = Color(0xFFFF6B6B).copy(0.6f)) }
                             }
                         }
                     }

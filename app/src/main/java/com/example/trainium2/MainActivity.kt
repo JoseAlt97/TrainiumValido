@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,7 +22,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            var isDarkTheme by remember { mutableStateOf(false) }
+            val systemTheme = isSystemInDarkTheme()
+            var isDarkTheme by remember { mutableStateOf(systemTheme) }
             val toggleTheme = { isDarkTheme = !isDarkTheme }
 
             Trainium2Theme(darkTheme = isDarkTheme) {
@@ -52,6 +54,7 @@ class MainActivity : ComponentActivity() {
 
                         composable("login") {
                             LoginScreen(
+                                isDarkTheme = isDarkTheme,
                                 onBack = { navController.popBackStack() },
                                 onNavigateToRegister = { navController.navigate("register") },
                                 onNavigateToForgot = { navController.navigate("forgot") },
@@ -86,7 +89,9 @@ class MainActivity : ComponentActivity() {
                                 onNavigateToMaquinas = { admin, id ->
                                     navController.navigate("maquinas/${if(admin) 1 else 0}/$id")
                                 },
-                                onNavigateToPlatos = { navController.navigate("platos") },
+                                onNavigateToPlatos = { admin, id -> 
+                                    navController.navigate("platos/${if(admin) 1 else 0}/$id") 
+                                },
                                 onNavigateToRegistro = { id -> navController.navigate("registro/$id") },
                                 onNavigateToReservas = { admin, id ->
                                     navController.navigate("reservas/${if(admin) 1 else 0}/$id")
@@ -102,6 +107,7 @@ class MainActivity : ComponentActivity() {
                             val id = bse.arguments?.getInt("idUsuario") ?: 0
                             EditProfileScreen(
                                 idUsuario = id,
+                                isDarkTheme = isDarkTheme,
                                 onBack = { navController.popBackStack() },
                                 onNavigateToHistorial = { i -> navController.navigate("historial/$i") },
                                 onNavigateToPremium = { navController.navigate("premium_selection/$id") }
@@ -113,7 +119,7 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("idUsuario") { type = NavType.IntType })
                         ) { bse ->
                             val id = bse.arguments?.getInt("idUsuario") ?: 0
-                            HistorialScreen(idUsuario = id, onBack = { navController.popBackStack() })
+                            HistorialScreen(idUsuario = id, isDarkTheme = isDarkTheme, onBack = { navController.popBackStack() })
                         }
 
                         composable(
@@ -121,7 +127,7 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("idUsuario") { type = NavType.IntType })
                         ) { bse ->
                             val id = bse.arguments?.getInt("idUsuario") ?: 0
-                            PremiumSelectionScreen(idUsuario = id, onBack = { navController.popBackStack() }, onSuccess = { navController.popBackStack() })
+                            PremiumSelectionScreen(idUsuario = id, isDarkTheme = isDarkTheme, onBack = { navController.popBackStack() }, onSuccess = { navController.popBackStack() })
                         }
 
                         composable(
@@ -133,7 +139,7 @@ class MainActivity : ComponentActivity() {
                         ) { bse ->
                             val admin = bse.arguments?.getInt("isAdmin") == 1
                             val id = bse.arguments?.getInt("idUsuario") ?: 0
-                            MaquinasScreen(isAdmin = admin, idUsuario = id, onBack = { navController.popBackStack() })
+                            MaquinasScreen(isAdmin = admin, idUsuario = id, isDarkTheme = isDarkTheme, onBack = { navController.popBackStack() })
                         }
 
                         composable(
@@ -141,7 +147,7 @@ class MainActivity : ComponentActivity() {
                             arguments = listOf(navArgument("idUsuario") { type = NavType.IntType })
                         ) { bse ->
                             val id = bse.arguments?.getInt("idUsuario") ?: 0
-                            RegistroScreen(idUsuario = id, onBack = { navController.popBackStack() })
+                            RegistroScreen(idUsuario = id, isDarkTheme = isDarkTheme, onBack = { navController.popBackStack() })
                         }
 
                         composable(
@@ -153,12 +159,23 @@ class MainActivity : ComponentActivity() {
                         ) { bse ->
                             val admin = bse.arguments?.getInt("isAdmin") == 1
                             val id = bse.arguments?.getInt("idUsuario") ?: 0
-                            ReservasScreen(isAdmin = admin, idUsuario = id, onBack = { navController.popBackStack() })
+                            ReservasScreen(isAdmin = admin, idUsuario = id, isDarkTheme = isDarkTheme, onBack = { navController.popBackStack() })
                         }
 
-                        composable("platos") { PlatosScreen { navController.popBackStack() } }
-                        composable("register") { RegisterScreen { navController.popBackStack() } }
-                        composable("forgot") { ForgotPasswordScreen { navController.popBackStack() } }
+                        composable(
+                            "platos/{isAdmin}/{idUsuario}",
+                            arguments = listOf(
+                                navArgument("isAdmin") { type = NavType.IntType },
+                                navArgument("idUsuario") { type = NavType.IntType }
+                            )
+                        ) { bse ->
+                            val admin = bse.arguments?.getInt("isAdmin") == 1
+                            val id = bse.arguments?.getInt("idUsuario") ?: 0
+                            PlatosScreen(isAdmin = admin, idUsuario = id, isDarkTheme = isDarkTheme) { navController.popBackStack() }
+                        }
+                        
+                        composable("register") { RegisterScreen(isDarkTheme = isDarkTheme) { navController.popBackStack() } }
+                        composable("forgot") { ForgotPasswordScreen(isDarkTheme = isDarkTheme) { navController.popBackStack() } }
                     }
                 }
             }

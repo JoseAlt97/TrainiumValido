@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,6 +24,7 @@ fun SplashVideoScreen(onVideoFinished: () -> Unit) {
     val context = LocalContext.current
     var videoEnded by remember { mutableStateOf(false) }
     var fadeOut by remember { mutableStateOf(false) }
+    val bgColor = MaterialTheme.colorScheme.background
 
     val alpha by animateFloatAsState(
         targetValue = if (fadeOut) 0f else 1f,
@@ -46,14 +48,14 @@ fun SplashVideoScreen(onVideoFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(bgColor)
             .alpha(alpha),
         contentAlignment = Alignment.Center
     ) {
         AndroidView(
             factory = { ctx ->
                 val frame = FrameLayout(ctx).apply {
-                    setBackgroundColor(android.graphics.Color.WHITE)
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
 
                 val videoView = VideoView(ctx)
@@ -70,7 +72,6 @@ fun SplashVideoScreen(onVideoFinished: () -> Unit) {
 
                 videoView.setOnPreparedListener { mp ->
                     mp.isLooping = false
-                    // Ajustar tamaño del VideoView al tamaño real del video
                     val videoWidth = mp.videoWidth
                     val videoHeight = mp.videoHeight
                     if (videoWidth > 0 && videoHeight > 0) {
@@ -82,11 +83,9 @@ fun SplashVideoScreen(onVideoFinished: () -> Unit) {
 
                             val lp = videoView.layoutParams
                             if (videoRatio > screenRatio) {
-                                // Video más ancho: ajustar al ancho
                                 lp.width = screenWidth
                                 lp.height = (screenWidth / videoRatio).toInt()
                             } else {
-                                // Video más alto: ajustar a la altura
                                 lp.height = screenHeight
                                 lp.width = (screenHeight * videoRatio).toInt()
                             }

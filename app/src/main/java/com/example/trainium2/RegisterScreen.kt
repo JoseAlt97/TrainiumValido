@@ -20,17 +20,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.trainium2.models.Usuario
 import com.example.trainium2.ui.theme.*
+import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun RegisterScreen(onBack: () -> Unit) {
+fun RegisterScreen(isDarkTheme: Boolean, onBack: () -> Unit) {
     var nombre by remember { mutableStateOf("") }
     var dni by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
@@ -61,41 +62,51 @@ fun RegisterScreen(onBack: () -> Unit) {
     val infiniteTransition = rememberInfiniteTransition(label = "glow")
     val glowAlpha by infiniteTransition.animateFloat(0.15f, 0.35f, infiniteRepeatable(tween(2000), RepeatMode.Reverse), label = "g")
 
+    val textColor = if (isDarkTheme) Color.White else BlueDark
+    val subtitleColor = if (isDarkTheme) BlueSoft.copy(0.5f) else BlueAccent.copy(0.7f)
+    val cardBg = if (isDarkTheme) Color(0xFF162347).copy(0.85f) else Color.White
+
     val inputColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = BlueAccent, unfocusedBorderColor = Color.White.copy(0.15f),
-        focusedLabelColor = BlueAccent, unfocusedLabelColor = Color.White.copy(0.4f),
-        cursorColor = BlueAccent, focusedTextColor = Color.White, unfocusedTextColor = Color.White.copy(0.9f)
+        focusedBorderColor = BlueAccent, 
+        unfocusedBorderColor = if (isDarkTheme) Color.White.copy(0.15f) else BlueDark.copy(0.15f),
+        focusedLabelColor = BlueAccent, 
+        unfocusedLabelColor = if (isDarkTheme) Color.White.copy(0.4f) else BlueDark.copy(0.4f),
+        cursorColor = BlueAccent, 
+        focusedTextColor = textColor, 
+        unfocusedTextColor = textColor.copy(0.9f)
     )
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep)))) {
+    val bgBrush = if (isDarkTheme) {
+        Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFF0F4FF), Color(0xFFE3ECFF), Color(0xFFD6E4FF)))
+    }
+
+    Box(Modifier.fillMaxSize().background(bgBrush)) {
         Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            // ── Back ──
             TextButton(onClick = onBack, Modifier.align(Alignment.Start)) {
                 Text("← Volver", color = BlueAccent, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(8.dp))
 
-            // ── Icon with glow ──
             Box(contentAlignment = Alignment.Center, modifier = Modifier.alpha(iconAlpha).scale(iconScale)) {
                 Box(Modifier.size(90.dp).shadow(24.dp, CircleShape, ambientColor = Color(0xFF00E676).copy(glowAlpha), spotColor = Color(0xFF00E676).copy(glowAlpha)).background(Brush.radialGradient(listOf(Color(0xFF00E676).copy(glowAlpha * 0.5f), Color.Transparent)), CircleShape))
                 Text("✨", fontSize = 48.sp)
             }
             Spacer(Modifier.height(10.dp))
 
-            // ── Title ──
-            Text("Crear Cuenta", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.White, letterSpacing = 1.sp, modifier = Modifier.alpha(titleAlpha))
-            Text("Únete a la comunidad Trainium", fontSize = 13.sp, color = BlueSoft.copy(0.5f), modifier = Modifier.alpha(titleAlpha))
+            Text("Crear Cuenta", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = textColor, letterSpacing = 1.sp, modifier = Modifier.alpha(titleAlpha))
+            Text("Únete a la comunidad Trainium", fontSize = 13.sp, color = subtitleColor, modifier = Modifier.alpha(titleAlpha))
             Spacer(Modifier.height(22.dp))
 
-            // ── Form Card ──
             Card(
                 modifier = Modifier.fillMaxWidth().alpha(formAlpha).scale(formScale)
                     .shadow(12.dp, RoundedCornerShape(22.dp), ambientColor = BlueAccent.copy(0.08f), spotColor = BlueAccent.copy(0.08f)),
                 shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF162347).copy(0.85f))
+                colors = CardDefaults.cardColors(containerColor = cardBg)
             ) {
                 Column(Modifier.padding(20.dp)) {
-                    Text("DATOS PERSONALES", fontSize = 11.sp, color = Color.White.copy(0.3f), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                    Text("DATOS PERSONALES", fontSize = 11.sp, color = textColor.copy(0.3f), fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(value = nombre, onValueChange = { nombre = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Nombre completo") }, singleLine = true, shape = RoundedCornerShape(14.dp), colors = inputColors, leadingIcon = { Text("👤", fontSize = 16.sp) })
                     Spacer(Modifier.height(10.dp))
@@ -111,7 +122,6 @@ fun RegisterScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(22.dp))
 
-            // ── Register Button ──
             Button(
                 onClick = {
                     if (nombre.isEmpty() || dni.isEmpty() || email.isEmpty() || pass.isEmpty() || telf.isEmpty()) {
@@ -121,25 +131,40 @@ fun RegisterScreen(onBack: () -> Unit) {
                     if (!dni.matches(dniRegex)) {
                         Toast.makeText(context, "Formato de DNI inválido (Ej: 12345678A)", Toast.LENGTH_SHORT).show(); return@Button
                     }
-                    scope.launch(Dispatchers.IO) {
-                        val conn = DatabaseAdmin.connection(); var errorMsg: String? = null; var exito = false
-                        if (conn != null) {
-                            try {
-                                val checkStmt = conn.prepareStatement("SELECT COUNT(*) FROM usuario WHERE DNI = ?")
-                                checkStmt.setString(1, dni); val rs = checkStmt.executeQuery(); rs.next()
-                                if (rs.getInt(1) > 0) { errorMsg = "El DNI ya está registrado" }
-                                else {
-                                    val sql = "INSERT INTO usuario (NOMBRE, DNI, EMAIL, contraseña_hash, TELEFONO, ADMIN, PREMIUM) VALUES (?, ?, ?, ?, ?, 0, 0)"
-                                    val pstmt = conn.prepareStatement(sql)
-                                    pstmt.setString(1, nombre); pstmt.setString(2, dni); pstmt.setString(3, email); pstmt.setString(4, pass); pstmt.setString(5, telf)
-                                    if (pstmt.executeUpdate() > 0) exito = true
+                    scope.launch {
+                        try {
+                            val exists = withContext(Dispatchers.IO) {
+                                SupabaseClient.client.from("usuarios")
+                                    .select { filter { eq("dni", dni) } }
+                                    .decodeList<Usuario>().isNotEmpty()
+                            }
+                            
+                            if (exists) {
+                                withContext(Dispatchers.Main) { Toast.makeText(context, "El DNI ya está registrado", Toast.LENGTH_SHORT).show() }
+                            } else {
+                                val nuevoUsuario = Usuario(
+                                    id = 0, // Postgres genera el ID
+                                    nombre = nombre,
+                                    dni = dni,
+                                    email = email,
+                                    contraseniaHash = pass,
+                                    telefono = telf,
+                                    admin = 0,
+                                    premium = false
+                                )
+                                withContext(Dispatchers.IO) {
+                                    SupabaseClient.client.from("usuarios").insert(nuevoUsuario)
                                 }
-                                conn.close()
-                            } catch (e: Exception) { errorMsg = "Error en la base de datos: ${e.message}"; e.printStackTrace() }
-                        } else { errorMsg = "No se pudo conectar con el servidor" }
-                        withContext(Dispatchers.Main) {
-                            if (exito) { Toast.makeText(context, "✅ Registro completado con éxito", Toast.LENGTH_LONG).show(); onBack() }
-                            else Toast.makeText(context, errorMsg ?: "Error desconocido", Toast.LENGTH_LONG).show()
+                                
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(context, "✅ Registro completado con éxito", Toast.LENGTH_LONG).show()
+                                    onBack()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, "Error al registrar: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 },
@@ -154,7 +179,7 @@ fun RegisterScreen(onBack: () -> Unit) {
             }
 
             Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onBack, Modifier.fillMaxWidth().alpha(btnAlpha)) { Text("¿Ya tienes cuenta? Inicia sesión", color = Color.White.copy(0.5f), fontSize = 13.sp) }
+            TextButton(onClick = onBack, Modifier.fillMaxWidth().alpha(btnAlpha)) { Text("¿Ya tienes cuenta? Inicia sesión", color = textColor.copy(0.5f), fontSize = 13.sp) }
             Spacer(Modifier.height(16.dp))
         }
     }
