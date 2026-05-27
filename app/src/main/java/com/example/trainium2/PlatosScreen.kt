@@ -54,7 +54,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Estado para el diálogo de nueva sugerencia
     var mostrarDialogoSugerencia by remember { mutableStateOf(false) }
     var nuevoTitulo by remember { mutableStateOf("") }
     var nuevaReceta by remember { mutableStateOf("") }
@@ -62,7 +61,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
     var caloriasTexto by remember { mutableStateOf("") }
     var fotoBase64 by remember { mutableStateOf<String?>(null) }
 
-    // Launcher para seleccionar imagen de la sugerencia
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -76,7 +74,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
         }
     }
 
-    // Animaciones
     var visible by remember { mutableStateOf(false) }
     val alphaAnim by animateFloatAsState(if (visible) 1f else 0f, tween(800), label = "alpha")
     val scaleAnim by animateFloatAsState(if (visible) 1f else 0.8f, tween(800, easing = FastOutSlowInEasing), label = "scale")
@@ -88,11 +85,8 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
     val subtitleColor = if (isDarkTheme) Color.White.copy(0.35f) else BlueDark.copy(0.4f)
     val cardBg = if (isDarkTheme) Color(0xFF162347).copy(0.8f) else Color.White
 
-    val bgBrush = if (isDarkTheme) {
-        Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFF0F4FF), Color(0xFFE3ECFF), Color(0xFFD6E4FF)))
-    }
+    val bgBrush = if (isDarkTheme) Brush.verticalGradient(listOf(BlueDark, BlueMid, BlueDeep))
+    else Brush.verticalGradient(listOf(Color(0xFFF0F4FF), Color(0xFFE3ECFF), Color(0xFFD6E4FF)))
 
     fun cargarPlatosYSugerencias() {
         cargando = true
@@ -100,10 +94,9 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
         visible = false
         scope.launch {
             try {
-                // 1. Cargar platos aceptados (visibles)
                 val platosAceptados = withContext(Dispatchers.IO) {
                     SupabaseClient.client.from("platos")
-                        .select() {
+                        .select {
                             filter {
                                 eq("visibilidad", true)
                                 eq("aceptado", true)
@@ -112,11 +105,10 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                         .decodeList<Plato>()
                 }
 
-                // 2. Si es Admin, cargar sugerencias pendientes (aceptado = false)
                 if (isAdmin) {
                     val pendientes = withContext(Dispatchers.IO) {
                         SupabaseClient.client.from("platos")
-                            .select() {
+                            .select {
                                 filter {
                                     eq("aceptado", false)
                                 }
@@ -139,7 +131,7 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    errorMsg = "Error al conectar con Supabase: ${e.message}"
+                    errorMsg = "Error: ${e.message}"
                     cargando = false
                 }
             }
@@ -154,7 +146,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
             return
         }
         val cal = caloriasTexto.replace(",", ".").toDoubleOrNull() ?: 0.0
-
         scope.launch {
             try {
                 val nuevaSugerencia = Plato(
@@ -162,10 +153,10 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                     nombre = nuevoTitulo,
                     descripcion = nuevaReceta,
                     calorias = cal,
-                    imagenUrl = fotoBase64, // Guardamos la foto en Base64
+                    imagenUrl = fotoBase64,
                     visibilidad = true,
                     tiempo = nuevoTiempo,
-                    aceptado = false // Pendiente de aprobación
+                    aceptado = false
                 )
 
                 withContext(Dispatchers.IO) {
@@ -175,11 +166,7 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                 withContext(Dispatchers.Main) {
                     Toast.makeText(context, "🎉 Sugerencia enviada al administrador", Toast.LENGTH_LONG).show()
                     mostrarDialogoSugerencia = false
-                    nuevoTitulo = ""
-                    nuevaReceta = ""
-                    nuevoTiempo = ""
-                    caloriasTexto = ""
-                    fotoBase64 = null
+                    nuevoTitulo = ""; nuevaReceta = ""; nuevoTiempo = ""; caloriasTexto = ""; fotoBase64 = null
                     cargarPlatosYSugerencias()
                 }
             } catch (e: Exception) {
@@ -191,13 +178,14 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
     }
 
     fun aprobarSugerencia(plato: Plato) {
+        val platoId = plato.id ?: return 
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     SupabaseClient.client.from("platos").update({
                         set("aceptado", true)
                     }) {
-                        filter { eq("id", plato.id) }
+                        filter { eq("id", platoId) }
                     }
                 }
                 withContext(Dispatchers.Main) {
@@ -213,11 +201,12 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
     }
 
     fun rechazarSugerencia(plato: Plato) {
+        val platoId = plato.id ?: return 
         scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     SupabaseClient.client.from("platos").delete {
-                        filter { eq("id", plato.id) }
+                        filter { eq("id", platoId) }
                     }
                 }
                 withContext(Dispatchers.Main) {
@@ -244,9 +233,8 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                 IconButton(onClick = { cargarPlatosYSugerencias() }) { Icon(Icons.Default.Refresh, null, tint = BlueAccent) }
             }
 
-            Spacer(Modifier.height(15.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Botón para mandar Sugerencia
             Button(
                 onClick = { mostrarDialogoSugerencia = true },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -274,7 +262,7 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                 platoDelDia?.let { plato ->
                     Box(Modifier.fillMaxWidth().alpha(alphaAnim).scale(scaleAnim), contentAlignment = Alignment.Center) {
                         if (!plato.imagenUrl.isNullOrEmpty()) {
-                            val bitmap = decodeBase64ToBitmap(plato.imagenUrl)
+                            val bitmap = decodeBase64ToBitmap(plato.imagenUrl!!)
                             if (bitmap != null) {
                                 Image(
                                     bitmap = bitmap.asImageBitmap(),
@@ -312,7 +300,7 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("⏱️", fontSize = 16.sp)
                                         Spacer(Modifier.width(6.dp))
-                                        Text(plato.tiempo, color = textColor.copy(0.6f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(plato.tiempo!!, color = textColor.copy(0.6f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -326,7 +314,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                     }
                 }
 
-                // --- SECCIÓN DE ADMINISTRADOR: SUGERENCIAS PENDIENTES ---
                 if (isAdmin && sugerenciasPendientes.isNotEmpty()) {
                     Spacer(Modifier.height(35.dp))
                     Text("SUGERENCIAS PENDIENTES", fontSize = 12.sp, fontWeight = FontWeight.Black, color = BlueAccent, letterSpacing = 2.sp)
@@ -340,23 +327,16 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                         ) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (!sug.imagenUrl.isNullOrEmpty()) {
-                                    val b = decodeBase64ToBitmap(sug.imagenUrl)
+                                    val b = decodeBase64ToBitmap(sug.imagenUrl!!)
                                     if (b != null) {
                                         Image(bitmap = b.asImageBitmap(), null, Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
-                                    } else {
-                                        Text("🍽️", fontSize = 32.sp)
                                     }
-                                } else {
-                                    Text("🍽️", fontSize = 32.sp)
                                 }
-
                                 Spacer(Modifier.width(12.dp))
-
                                 Column(Modifier.weight(1f)) {
                                     Text(sug.nombre, fontWeight = FontWeight.Bold, color = textColor)
                                     Text("Tiempo: ${sug.tiempo ?: "N/D"}", fontSize = 12.sp, color = subtitleColor)
                                 }
-
                                 Row {
                                     IconButton(onClick = { aprobarSugerencia(sug) }) {
                                         Icon(Icons.Default.Check, "Aprobar", tint = Color(0xFF00E676))
@@ -373,7 +353,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
         }
     }
 
-    // --- DIÁLOGO PARA CREAR SUGERENCIA ---
     if (mostrarDialogoSugerencia) {
         val dColors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = textColor, unfocusedTextColor = textColor,
@@ -387,7 +366,6 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
             title = { Text("Sugerir Receta", color = textColor, fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    // Selector de Imagen
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -407,23 +385,15 @@ fun PlatosScreen(isAdmin: Boolean, idUsuario: Int, isDarkTheme: Boolean, onBack:
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(value = nuevoTitulo, onValueChange = { nuevoTitulo = it }, label = { Text("Título de la Receta") }, modifier = Modifier.fillMaxWidth(), colors = dColors)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = nuevoTiempo, onValueChange = { nuevoTiempo = it }, label = { Text("Tiempo de realización (ej: 40 min)") }, modifier = Modifier.fillMaxWidth(), colors = dColors)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = caloriasTexto, onValueChange = { caloriasTexto = it }, label = { Text("Calorías aproximadas (kcal)") }, modifier = Modifier.fillMaxWidth(), colors = dColors)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = nuevaReceta, onValueChange = { nuevaReceta = it }, label = { Text("Ingredientes y Receta") }, modifier = Modifier.fillMaxWidth(), minLines = 3, colors = dColors)
+                    OutlinedTextField(value = nuevoTitulo, onValueChange = { nuevoTitulo = it }, label = { Text("Título") }, modifier = Modifier.fillMaxWidth(), colors = dColors)
+                    OutlinedTextField(value = nuevoTiempo, onValueChange = { nuevoTiempo = it }, label = { Text("Tiempo") }, modifier = Modifier.fillMaxWidth(), colors = dColors)
+                    OutlinedTextField(value = caloriasTexto, onValueChange = { caloriasTexto = it }, label = { Text("Calorías") }, modifier = Modifier.fillMaxWidth(), colors = dColors)
+                    OutlinedTextField(value = nuevaReceta, onValueChange = { nuevaReceta = it }, label = { Text("Receta") }, modifier = Modifier.fillMaxWidth(), minLines = 3, colors = dColors)
                 }
             },
             confirmButton = {
                 Button(onClick = { enviarSugerencia() }, colors = ButtonDefaults.buttonColors(containerColor = BlueAccent)) {
                     Text("Enviar sugerencia", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { mostrarDialogoSugerencia = false }) {
-                    Text("Cancelar", color = textColor.copy(0.6f))
                 }
             }
         )
