@@ -46,7 +46,7 @@ fun ProfileScreen(
     onToggleTheme: () -> Unit,
     onLogout: () -> Unit,
     onNavigateToMaquinas: (Boolean, Int) -> Unit,
-    onNavigateToPlatos: (Boolean, Int) -> Unit, // Firma definitiva: acepta 2 parámetros
+    onNavigateToPlatos: (Boolean, Int) -> Unit,
     onNavigateToRegistro: (Int) -> Unit,
     onNavigateToReservas: (Boolean, Int) -> Unit,
     onNavigateToEditProfile: (Int) -> Unit
